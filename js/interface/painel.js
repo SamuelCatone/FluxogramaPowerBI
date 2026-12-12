@@ -79,15 +79,21 @@ function showPanel(id) {
     const mem = membersOf(n);
     out.push(`<p class="meta">${mem.length} ${mem.length === 1 ? 'medida' : 'medidas'}${d.unused ? `, ${d.unused} sem uso em nenhum visual` : ''}</p>`);
     out.push(`<button class="btn wide" data-act="togglesel">${st.exp.has(n.label) ? 'Recolher no canvas' : 'Expandir no canvas'}</button>`);
-    out.push(`<div class="chips">${mem.map(m => chip(m.id, null, m.data.unused ? ' <span class="u">sem uso</span>' : '')).join('')}</div>`);
+    out.push(`<div class="chips">${mem.map(m => chip(m.id, null, m.data.unused ? ` <span class="u">${m.data.chain ? 'só em medidas sem uso' : 'sem uso'}</span>` : '')).join('')}</div>`);
   } else if (n.type === 'medida') {
     out.push(`<p class="meta">Pasta ${esc(d.fullFolder ? d.fullFolder.replace(/\\/g, ' / ') : 'sem pasta')}, guardada na tabela ${esc(d.home)}${d.fmt ? ', formato ' + esc(d.fmt) : ''}</p>`);
-    if (d.unused) out.push('<div class="alert soft">Não aparece em nenhum visual nem filtro, nem por meio de outra medida usada.</div>');
+    if (d.chain) out.push(`<div class="alert">Nenhum visual mostra esta medida, mas ela é usada por ${d.usedBy.length > 1 ? d.usedBy.length + ' medidas' : 'outra medida'} (${d.usedBy.map(esc).join(', ')}), que também não aparecem em visuais. Se excluir esta, ${d.usedBy.length > 1 ? 'essas medidas param de funcionar e saem' : 'essa medida para de funcionar e sai'} junto.</div>`);
+    else if (d.unused) out.push('<div class="alert soft">Não aparece em nenhum visual nem filtro, e nenhuma outra medida usa esta.</div>');
     const usedByM = linksFrom(id, ['dep']); const reach = pagesAndVisuals(id); const pgs = reach.pages;
     out.push('<h3>Usa as tabelas</h3>' + chips(d.depT.map(t => 't:' + t)));
     if (d.depM.length) out.push('<h3>Usa as medidas</h3>' + chips(d.depM.map(m => 'm:' + m)));
     if (usedByM.length) out.push('<h3>É usada pelas medidas</h3>' + chips(usedByM));
-    out.push('<h3>Aparece nas páginas</h3>' + chips(pgs));
+    // via parâmetro de campo: a medida não está no visual, quem está é a tabela do parâmetro
+    const params = (d.inCalc || []).filter(x => !x.c); const ccols = (d.inCalc || []).filter(x => x.c);
+    const viaP = [...new Set(params.flatMap(x => [...linksFrom('t:' + x.t, ['showcol']), ...linksFrom('t:' + x.t, ['showcolv']).map(v => 'p:' + st.g.N.get(v).page)]))];
+    out.push('<h3>Aparece nas páginas</h3>' + chips([...new Set([...pgs, ...viaP])]));
+    if (params.length) out.push(`<h3>${params.some(x => x.param) ? 'Usada em parâmetro de campo' : 'Usada em tabela calculada'}</h3>` + chips(params.map(x => 't:' + x.t)) + (params.some(x => x.param) ? '<p class="note-s">O visual mostra o parâmetro, e o parâmetro troca entre esta e outras medidas.</p>' : ''));
+    if (ccols.length) out.push('<h3>Usada em colunas calculadas</h3>' + `<ul class="cl2">${ccols.map(x => `<li><code>${esc(x.t)}[${esc(x.c)}]</code></li>`).join('')}</ul>`);
     if (reach.visuals.length) out.push(`<h3>Visuais afetados se ela mudar (${reach.visuals.length})</h3>` + chips(reach.visuals, 40) + '<p class="note-s">Inclui os visuais que usam medidas que dependem desta.</p>');
     out.push(bpPanelSection(n.label));
     out.push(`<h3>Fórmula</h3><pre class="code">${esc(d.expr.trim())}</pre>`);
@@ -113,6 +119,7 @@ function showPanel(id) {
     }).join('')}</ul>`);
   }
   out.splice(1, 0, `<button class="btn wide" data-act="iso">${st.iso ? 'Mostrar tudo' : 'Isolar o caminho deste bloco'}</button>`);
+  if (typeof editActions === 'function') out.splice(2, 0, editActions(n));
   $('#pbody').innerHTML = backLinks() + out.join('');
   $('#panel').hidden = false; document.body.classList.add('panel-open'); st.panelMode = 'node';
   $('#pbody').scrollTop = 0;
@@ -154,6 +161,7 @@ function showColumn(t, c) {
   const out = [backLinks() + `<button class="back" data-go="t:${esc(t)}">← ${esc(t)}</button>`];
   out.push(`<div class="ph t-tabela"><span class="kind">Coluna</span><h2>${esc(t)}[${esc(c)}]</h2></div>`);
   out.push(`<p class="meta">${esc(DT[col.dataType] || col.dataType || '')}${col.calc ? ', coluna calculada' : ''}. O caminho aceso no canvas mostra tudo que depende dela.</p>`);
+  if (typeof colActions === 'function') out.push(colActions(t, c));
   if (!I.used && !I.pq.length) out.push('<div class="alert soft">Nada no modelo usa esta coluna. Dá para remover ou renomear sem quebrar medidas, visuais ou relacionamentos.</div>');
   else if (!I.used) out.push('<div class="alert soft">Nada no modelo usa esta coluna. Só o Power Query cita o nome dela nas etapas abaixo: ao remover, tire também dessas etapas.</div>');
   else if (I.used) out.push(`<div class="alert">Se você remover ou renomear esta coluna, quebra o que está listado abaixo.${I.indirect.length ? ' As medidas indiretas não citam a coluna, mas dependem de medidas que citam.' : ''}</div>`);
@@ -219,7 +227,7 @@ function showDiag(keepScroll) {
       ${x.cols.length ? `<details${x.cols.length <= 3 ? ' open' : ''}><summary>Detalhes (${x.cols.length})</summary><ul class="dcols">${x.cols.map(c => `<li>${esc(c)}</li>`).join('')}</ul></details>` : ''}
       <p class="fix"><strong>Como resolver:</strong> ${esc(x.fix)}</p>
       <div class="chk" role="group" aria-label="Status no checklist">${Object.keys(CHK).map(k => `<button class="c-${k}" data-chk="${esc(x.key)}" data-s="${k}" aria-pressed="${s === k}">${CHK[k]}</button>`).join('')}</div>
-      ${x.ids.length ? `<div class="btnrow"><button class="btn" data-diagsel="${x.idx}">Mostrar no canvas (${x.ids.length})</button><button class="btn" data-diagiso="${x.idx}">Isolar</button></div>` : ''}
+      ${x.ids.length || (typeof diagActions === 'function' && diagActions(x)) ? `<div class="btnrow">${x.ids.length ? `<button class="btn" data-diagsel="${x.idx}">Mostrar no canvas (${x.ids.length})</button><button class="btn" data-diagiso="${x.idx}">Isolar</button>` : ''}${typeof diagActions === 'function' ? diagActions(x) : ''}</div>` : ''}
     </section>`;
   };
   active.forEach(x => out.push(item(x)));
@@ -257,7 +265,7 @@ function showMulti() {
   ids.sort((a, b) => order.indexOf(st.g.N.get(a).type) - order.indexOf(st.g.N.get(b).type));
   $('#pbody').innerHTML = backLinks() + `<div class="ph"><span class="kind">Seleção</span><h2>${ids.length} blocos selecionados</h2></div>
     <p class="meta">O caminho de todos eles está aceso no canvas. Arraste qualquer um para mover o grupo inteiro.</p>
-    <div class="btnrow"><button class="btn" data-act="iso">${st.iso ? 'Mostrar tudo' : 'Isolar o caminho'}</button><button class="btn" data-act="clearsel">Limpar seleção</button></div>
+    <div class="btnrow"><button class="btn" data-act="iso">${st.iso ? 'Mostrar tudo' : 'Isolar o caminho'}</button><button class="btn" data-act="clearsel">Limpar seleção</button>${typeof edCanEdit === 'function' && edCanEdit() && ids.some(id => { const n = st.g.N.get(id); return n && !n.auto && ED_DEL_TYPES.includes(n.type) && id !== 'o:gen:auto'; }) ? '<button class="btn danger" data-ed="del">Excluir selecionados…</button>' : ''}</div>
     <div class="chips">${ids.map(id => chip(id)).join('')}</div>`;
   $('#panel').hidden = false; document.body.classList.add('panel-open'); st.panelMode = 'multi';
 }

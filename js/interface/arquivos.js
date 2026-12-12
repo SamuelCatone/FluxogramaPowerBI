@@ -6,7 +6,8 @@ async function parseFile(file) {
   const data = await parsePbit(zip);
   const g = buildGraph(data); g.colUse = columnUsage(data, g);
   const f = zip.file('DataModelSchema');
-  return { data, g, name: file.name, size: file.size, date: (f && f.date) || null, mtime: file.lastModified || 0 };
+  // zip e ed: o arquivo aberto vira a cópia de trabalho da edição (o original no disco nunca é alterado)
+  return { data, g, name: file.name, size: file.size, date: (f && f.date) || null, mtime: file.lastModified || 0, zip, ed: { log: [], undo: [] } };
 }
 function errText(e) {
   return e.message === 'PBIX'
@@ -36,13 +37,14 @@ function openParsed(p) {
   return had;
 }
 async function loadFile(file) {
+  if (typeof edPending === 'function' && edPending() && !confirm('Há alterações que ainda não foram baixadas. Abrir outro arquivo descarta essas alterações. Continuar?')) return;
   const msg = $('#msg'); msg.textContent = 'Lendo o arquivo…'; msg.className = 'msg';
   try {
     const p = await parseFile(file);
     st.cmp = null;
     const had = openParsed(p);
     if (st.mode === 'bp') setView('fluxo');
-    hidePanel(); render(); showDiag(); fit(null, true);
+    hidePanel(); render(); showDiag(); fit(null, true); if (typeof edUi === 'function') edUi();
     msg.textContent = '';
     if (had) toast('Posições e anotações deste arquivo foram restauradas.');
     else { let seen = false; try { seen = localStorage.getItem('fluxo-pbi:tutorial') === 'visto'; } catch (e) {} if (!seen) toast('Primeira vez por aqui? Clique em Ajuda para um tour rápido.'); }
@@ -57,6 +59,7 @@ async function loadFile(file) {
 /* ---------- comparação ---------- */
 const fmtDate = d => d ? d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'data desconhecida';
 async function compareWith(file) {
+  if (typeof edPending === 'function' && edPending() && !confirm('Há alterações que ainda não foram baixadas. Comparar com outro arquivo pode descartar essas alterações. Continuar?')) return;
   let p2;
   try { p2 = await parseFile(file); } catch (e) { toast(errText(e)); return; }
   const p1 = st.cur;

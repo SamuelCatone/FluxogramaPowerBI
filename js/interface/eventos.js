@@ -296,6 +296,10 @@ function setup() {
   const setTb = c => { $('#toolbox').classList.toggle('collapsed', c); const t = $('#tbToggle'); t.setAttribute('aria-expanded', !c); t.title = c ? 'Expandir ferramentas' : 'Recolher ferramentas'; t.setAttribute('aria-label', t.title); };
   try { setTb(localStorage.getItem('fluxo-pbi:toolbox') === 'recolhida'); } catch (e) {}
   $('#tbToggle').addEventListener('click', () => { const c = !$('#toolbox').classList.contains('collapsed'); setTb(c); try { localStorage.setItem('fluxo-pbi:toolbox', c ? 'recolhida' : 'aberta'); } catch (e) {} });
+  // legenda recolhível, como a caixa de ferramentas
+  const setLg = c => { $('#legend').classList.toggle('collapsed', c); const t = $('#lgToggle'); t.setAttribute('aria-expanded', !c); t.title = c ? 'Mostrar legenda' : 'Recolher legenda'; t.setAttribute('aria-label', t.title); };
+  try { setLg(localStorage.getItem('fluxo-pbi:legenda') === 'recolhida'); } catch (e) {}
+  $('#lgToggle').addEventListener('click', () => { const c = !$('#legend').classList.contains('collapsed'); setLg(c); try { localStorage.setItem('fluxo-pbi:legenda', c ? 'recolhida' : 'aberta'); } catch (e) {} });
   $('#btnRels').addEventListener('click', () => { st.showRels = !st.showRels; save(); drawEdges(); updateToolUi(); if (st.showRels) toast('Relacionamentos: * é o lado muitos, 1 é o lado um. Tracejado é inativo.'); });
   $('#dictXlsx').addEventListener('click', () => { closeMenu(); exportDictXlsx(); });
   $('#dictMd').addEventListener('click', () => { closeMenu(); exportDictMd(); });

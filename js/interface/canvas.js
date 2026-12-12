@@ -280,13 +280,13 @@ function updateClasses() {
 function updateLegend() {
   const s = st.manual ? manualStats() : st.g.stats;
   const pl = (n, a, b) => n + ' ' + (n === 1 ? a : b);
-  if (st.manual) $('#legend').innerHTML = `
+  if (st.manual) $('#lgBody').innerHTML = `
     <div class="lg c0"><span class="sw"></span>${pl(s.origens, 'origem', 'origens')}</div>
     <div class="lg c1"><span class="sw"></span>${pl(s.consultas, 'consulta', 'consultas')}</div>
     <div class="lg c2"><span class="sw"></span>${pl(s.tabelas, 'tabela', 'tabelas')}</div>
     <div class="lg c3"><span class="sw"></span>${pl(s.medidas, 'medida', 'medidas')}</div>
     <div class="lg c4"><span class="sw"></span>${pl(s.paginas, 'página', 'páginas')}, ${pl(s.visuais, 'visual', 'visuais')}</div>`;
-  else $('#legend').innerHTML = `
+  else $('#lgBody').innerHTML = `
     <div class="lg c0"><span class="sw"></span>Origens</div>
     <div class="lg c1"><span class="sw"></span>${s.consultas} consultas</div>
     <div class="lg c2"><span class="sw"></span>${s.tabelas} tabelas${st.showAuto ? ' + ' + s.auto + ' de data' : ''}</div>

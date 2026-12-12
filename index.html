@@ -18,6 +18,7 @@
   <div class="tools">
     <div class="search"><input id="q" type="search" placeholder="Buscar no fluxo…" title="Buscar tabela, medida, página ou visual (atalho /)" aria-label="Buscar no fluxo"></div>
     <button class="btn diagbtn" id="btnDiag">Diagnóstico</button>
+    <button class="btn edbtn" id="btnEd" hidden title="Alterações feitas no arquivo, desfazer e baixar o .pbit editado">Alterações <span class="dn" id="edCount"></span></button>
     <button class="btn" id="btnCmp" title="Comparar com outra versão do .pbit">Comparar</button>
     <button class="btn" id="btnIso" aria-pressed="false" disabled>Isolar</button>
     <button class="btn" id="btnFit" title="Ajustar o canvas à tela (0)">Ajustar</button>
@@ -84,7 +85,7 @@
       </div>
     </div>
   </div>
-  <div id="legend" aria-label="Legenda"></div>
+  <div id="legend" aria-label="Legenda"><div id="lgBody"></div><button class="lg-toggle" id="lgToggle" aria-expanded="true" aria-label="Recolher legenda" title="Recolher legenda"><svg viewBox="0 0 20 20" preserveAspectRatio="none" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg></button></div>
   <div class="zoom"><button id="zout" aria-label="Afastar">−</button><span id="zoomv">100%</span><button id="zin" aria-label="Aproximar">+</button><button id="zfit" aria-label="Ajustar à tela" title="Ajustar à tela (0)"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/></svg></button></div>
   <div id="marquee" hidden></div>
   <aside id="palette" aria-label="Modelos de cards"></aside>
@@ -116,6 +117,7 @@
 <script src="js/analise/boas-praticas-regras.js" defer></script>
 <script src="js/analise/diagnostico.js" defer></script>
 <script src="js/analise/comparacao.js" defer></script>
+<script src="js/edicao/edicao.js" defer></script>
 <script src="js/interface/estado.js" defer></script>
 <script src="js/interface/canvas.js" defer></script>
 <script src="js/interface/desenho-livre.js" defer></script>
@@ -125,6 +127,7 @@
 <script src="js/interface/dicionario.js" defer></script>
 <script src="js/interface/vista.js" defer></script>
 <script src="js/interface/painel.js" defer></script>
+<script src="js/interface/editar.js" defer></script>
 <script src="js/interface/arquivos.js" defer></script>
 <script src="js/interface/eventos.js" defer></script>
 <script src="js/interface/tutorial.js" defer></script>

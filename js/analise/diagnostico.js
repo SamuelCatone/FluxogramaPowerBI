@@ -97,7 +97,7 @@ function diagnose(data, g) {
   // 9. medidas sem uso
   const um = [...N.values()].filter(n => n.type === 'medida' && n.data.unused);
   if (um.length) add({ key: 'unusedM', sev: 'baixa', cat: 'Limpeza', title: um.length + (um.length > 1 ? ' medidas sem uso' : ' medida sem uso'),
-    text: 'Não aparecem em visual nem filtro, nem por meio de outra medida usada.', fix: 'Apague as que forem testes ou rascunhos. Antes, salve uma cópia do arquivo.', ids: um.map(n => n.id) });
+    text: 'Não aparecem em visual nem filtro, nem por meio de outra medida usada.' + (um.some(n => n.data.chain) ? ' Atenção: ' + um.filter(n => n.data.chain).length + ' delas são usadas por outras medidas desta lista (marcadas "só em medidas sem uso"). Excluir uma delas leva junto as que dependem dela.' : ''), fix: 'Apague as que forem testes ou rascunhos, começando pelas que nenhuma outra medida usa. Antes, salve uma cópia do arquivo.', ids: um.map(n => n.id) });
   // colunas sem uso
   const uc = []; let ucN = 0;
   Object.keys(CU).forEach(t => { const n = N.get('t:' + t); if (!n || n.data.kind === 'calculada') return; const list = Object.keys(CU[t]).filter(col => !CU[t][col].uses.size); if (list.length) { uc.push({ t, list }); ucN += list.length; } });

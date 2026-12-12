@@ -123,10 +123,10 @@ async function parseReport(zip) {
       for (const vf of files.filter(p => p.startsWith(dir + 'visuals/') && /\/visual\.json$/.test(p))) {
         let v; try { v = JSON.parse(await zip.file(vf).async('string')); } catch (e) { continue; }
         if (!v.visual) continue;
-        visuals.push({ type: v.visual.visualType || '?', title: titleOf(v), refs: collectRefs(v) });
+        visuals.push({ type: v.visual.visualType || '?', title: titleOf(v), refs: collectRefs(v), path: vf, name: v.name || '' });
       }
       const pageRefs = collectRefs(page.filterConfig || {});
-      pages.push({ id, name: page.displayName || id, hidden: page.visibility === 'HiddenInViewMode', visuals, pageRefs, idx: order.indexOf(id) });
+      pages.push({ id, name: page.displayName || id, hidden: page.visibility === 'HiddenInViewMode', visuals, pageRefs, idx: order.indexOf(id), path: pf, dir });
     }
     pages.sort((a, b) => (a.idx < 0 ? 1e9 : a.idx) - (b.idx < 0 ? 1e9 : b.idx));
     const rf = zip.file('Report/definition/report.json');
@@ -139,10 +139,10 @@ async function parseReport(zip) {
         const cfg = vc.config || {};
         const sv = cfg.singleVisual; if (!sv) return;
         const r = collectRefs({ a: cfg, b: vc.filters || [], c: vc.query || {} });
-        visuals.push({ type: sv.visualType || '?', title: titleOf(cfg), refs: r });
+        visuals.push({ type: sv.visualType || '?', title: titleOf(cfg), refs: r, name: cfg.name || '', loc: { s: i, v: (s.visualContainers || []).indexOf(vc) } });
       });
       const cfg = s.config || {};
-      pages.push({ id: s.name || String(i), name: s.displayName || ('Página ' + (i + 1)), hidden: cfg.visibility === 1, visuals, pageRefs: collectRefs(s.filters || []), idx: i });
+      pages.push({ id: s.name || String(i), name: s.displayName || ('Página ' + (i + 1)), hidden: cfg.visibility === 1, visuals, pageRefs: collectRefs(s.filters || []), idx: i, loc: { s: i } });
     });
     reportRefs = collectRefs(lay.filters || []);
   }
@@ -157,7 +157,8 @@ async function parsePbit(zip) {
   }
   const schema = JSON.parse(decodeBytes(await dms.async('uint8array')));
   const report = await parseReport(zip);
-  return { model: schema.model || {}, report };
+  // schema fica guardado para a edição: alterar o modelo e gerar um .pbit novo
+  return { model: schema.model || {}, report, schema };
 }
 
 function stripStrings(m) { return m.replace(/(#?)"(?:[^"]|"")*"/g, (s, h) => h ? s : '""'); }
@@ -207,6 +208,24 @@ function sqlInfo(m) {
   const sql = q[1].replace(/""/g, '"');
   const f = /\bfrom\s+([\w."]+)/i.exec(sql);
   return { sql, from: f ? f[1].replace(/"/g, '') : '' };
+}
+/* Medidas citadas numa expressão DAX. Vale [Medida] solta e também 'Tabela'[Medida] quando a tabela não tem
+   coluna com esse nome. DAX não diferencia maiúsculas de minúsculas. */
+function daxMeasureRefs(expr, byLower, colsOf) {
+  const out = new Set(); const e = stripDax(expr);
+  const re = /(?:'((?:[^']|'')+)'|([A-Za-z_À-ÿ][\wÀ-ÿ]*))?\[([^\]]+)\]/g; let r;
+  while ((r = re.exec(e))) {
+    const m = byLower.get(r[3].trim().toLowerCase()); if (!m) continue;
+    const t = r[1] ? r[1].replace(/''/g, "'") : r[2];
+    if (t) { const cols = colsOf.get(t.toLowerCase()); if (!cols || cols.has(r[3].trim().toLowerCase())) continue; }
+    out.add(m);
+  }
+  return out;
+}
+function measureRefMaps(tables) {
+  const byLower = new Map(), colsOf = new Map();
+  tables.forEach(t => { (t.measures || []).forEach(m => byLower.set(m.name.toLowerCase(), m.name)); colsOf.set(t.name.toLowerCase(), new Set((t.columns || []).map(c => c.name.toLowerCase()))); });
+  return { byLower, colsOf };
 }
 function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
@@ -285,11 +304,11 @@ function buildGraph(data) {
   const mNames = new Set(measures.map(m => m.name));
   // a tabela conta como usada também quando entra como argumento (SUMX(Vendas, ...), COUNTROWS(Vendas)), não só em Vendas[Coluna]
   const tabRe = tableNames.map(tn => ({ tn, re: new RegExp("'" + escRe(tn.replace(/'/g, "''")) + "'" + (/^[A-Za-z_]\w*$/.test(tn) ? '|(?<![\\w\'.])' + escRe(tn) + '(?![\\w(])' : ''), 'i') }));
-  const mRe = [...mNames].map(mn => ({ mn, re: new RegExp('(?<![\\w\'\\]])\\[\\s*' + escRe(mn) + '\\s*\\]') }));
+  const MR = measureRefMaps(tables);
   const depsOf = expr => {
     // sem strings e comentários; o que está entre colchetes é coluna ou medida, não tabela
     const e = stripDax(expr); const semCol = e.replace(/\[[^\]]*\]/g, '[]');
-    return { tables: tabRe.filter(x => x.re.test(semCol)).map(x => x.tn), measures: mRe.filter(x => x.re.test(e)).map(x => x.mn) };
+    return { tables: tabRe.filter(x => x.re.test(semCol)).map(x => x.tn), measures: [...daxMeasureRefs(expr, MR.byLower, MR.colsOf)] };
   };
   measures.forEach(ms => {
     const d = depsOf(ms.expr);
@@ -297,11 +316,12 @@ function buildGraph(data) {
     node('m:' + ms.name, { type: 'medida', label: ms.name, folder: ms.folder, data: ms });
   });
   // usos em colunas e tabelas calculadas
-  const otherUse = new Set();
+  // parâmetros de campo (NAMEOF) e tabelas/colunas calculadas que citam a medida
+  const otherUse = new Set(); const calcUse = new Map();
   tables.forEach(t => {
-    (t.columns || []).forEach(c => { if (c.type === 'calculated') depsOf(txt(c.expression)).measures.forEach(x => otherUse.add(x)); });
+    (t.columns || []).forEach(c => { if (c.type === 'calculated') depsOf(txt(c.expression)).measures.forEach(x => { otherUse.add(x); (calcUse.get(x) || calcUse.set(x, []).get(x)).push({ t: t.name, c: c.name }); }); });
     const p = (t.partitions || [])[0];
-    if (p && p.source && p.source.type === 'calculated') depsOf(txt(p.source.expression)).measures.forEach(x => otherUse.add(x));
+    if (p && p.source && p.source.type === 'calculated') depsOf(txt(p.source.expression)).measures.forEach(x => { otherUse.add(x); (calcUse.get(x) || calcUse.set(x, []).get(x)).push({ t: t.name, param: /NAMEOF\s*\(/i.test(txt(p.source.expression)) }); });
   });
 
   // páginas
@@ -332,7 +352,11 @@ function buildGraph(data) {
   const used = new Set(); const stack = [...directUse];
   const byName = new Map(measures.map(m => [m.name, m]));
   while (stack.length) { const x = stack.pop(); if (used.has(x)) continue; used.add(x); const m = byName.get(x); if (m) stack.push(...m.depM); }
-  measures.forEach(ms => { ms.unused = !used.has(ms.name); if (ms.unused) N.get('m:' + ms.name).badges.push({ t: 'sem uso', k: 'warn' }); });
+  // "sem uso" de verdade x usada só por outras medidas que também não chegam a nenhum visual
+  measures.forEach(ms => { ms.inCalc = calcUse.get(ms.name) || []; });
+  measures.forEach(ms => { ms.usedBy = measures.filter(o => o.depM.includes(ms.name)).map(o => o.name); });
+  measures.forEach(ms => { ms.unused = !used.has(ms.name); ms.chain = ms.unused && ms.usedBy.length > 0;
+    if (ms.unused) N.get('m:' + ms.name).badges.push({ t: ms.chain ? 'só em medidas sem uso' : 'sem uso', k: 'warn' }); });
   measures.forEach(ms => {
     const n = N.get('m:' + ms.name);
     n.sub = ms.fullFolder ? ms.fullFolder.replace(/\\/g, ' / ') : 'sem pasta';

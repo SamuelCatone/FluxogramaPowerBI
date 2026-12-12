@@ -6,12 +6,16 @@ function columnUsage(data, g) {
   const colsOf = {}; tables.forEach(t => colsOf[t.name] = new Set((t.columns || []).filter(c => !/^RowNumber/.test(c.name)).map(c => c.name)));
   const U = {}; tables.forEach(t => { if (AUTO_RE.test(t.name)) return; U[t.name] = {}; colsOf[t.name].forEach(c => U[t.name][c] = { uses: new Set(), by: new Set(), refs: [] }); });
   const mark = (t, col, use, by, ref) => { if (U[t] && U[t][col]) { U[t][col].uses.add(use); if (by) U[t][col].by.add(by); U[t][col].refs.push(Object.assign({ use, by }, ref || {})); } };
-  const mNames = new Set(); tables.forEach(t => (t.measures || []).forEach(m => mNames.add(m.name)));
+  // DAX não diferencia maiúsculas de minúsculas: 'Tabela'[NPS] cita a coluna nps
+  const mNames = new Set(); tables.forEach(t => (t.measures || []).forEach(m => mNames.add(m.name.toLowerCase())));
+  const tLower = new Map(tables.map(t => [t.name.toLowerCase(), t.name]));
+  const cLower = {}; tables.forEach(t => { cLower[t.name] = new Map([...colsOf[t.name]].map(c => [c.toLowerCase(), c])); });
   const scan = (expr, homeTables, use, by, ref) => {
-    const refInfo = ref; const re = /(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))\s*\[([^\]]+)\]/g; let r; const refs = new Set();
-    while ((r = re.exec(expr))) { const t = (r[1] || r[2] || '').replace(/''/g, "'"); if (colsOf[t] && colsOf[t].has(r[3].trim())) { mark(t, r[3].trim(), use, by, refInfo); refs.add(t); } }
+    const refInfo = ref; const re = /(?:'((?:[^']|'')+)'|([A-Za-z_À-ÿ][\wÀ-ÿ.]*))\s*\[([^\]]+)\]/g; let r; const refs = new Set();
+    expr = stripDax(expr);
+    while ((r = re.exec(expr))) { const t = tLower.get((r[1] || r[2] || '').replace(/''/g, "'").toLowerCase()); const c = t && cLower[t].get(r[3].trim().toLowerCase()); if (c) { mark(t, c, use, by, refInfo); refs.add(t); } }
     const bare = /(?<![\w'\]])\[([^\]]+)\]/g;
-    while ((r = bare.exec(expr))) { const nm = r[1].trim(); if (mNames.has(nm)) continue; [...homeTables, ...refs].forEach(t => { if (colsOf[t] && colsOf[t].has(nm)) mark(t, nm, use, by, refInfo); }); }
+    while ((r = bare.exec(expr))) { const nm = r[1].trim().toLowerCase(); if (mNames.has(nm)) continue; [...homeTables, ...refs].forEach(t => { const c = cLower[t] && cLower[t].get(nm); if (c) mark(t, c, use, by, refInfo); }); }
   };
   tables.forEach(t => {
     (t.measures || []).forEach(m => { const e = txt(m.expression); const n = g.N.get('m:' + m.name); scan(e, n ? n.data.depT : [], 'medida', m.name, { id: 'm:' + m.name }); });
